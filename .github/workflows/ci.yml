@@ -17,7 +17,7 @@ jobs:
       - run: python3 -m unittest discover -s scripts -p 'test_*.py'
   ci:
     needs: prepare
-    uses: legra-ai/github-actions/.github/workflows/cargo-maintenance.yml@0054afde4fb39ced6436eeaed9ed0898514bad61
+    uses: legra-ai/github-actions/.github/workflows/cargo-maintenance.yml@b886145b7343a6828c761eab365513adf443892f
     with:
       release-bump: patch
       breaking-change-bump: minor
