@@ -38,7 +38,7 @@ gix = { version = "0.90.0", default-features = false, features = [
     "blob-diff",
     "sha1",
 ] }
-octocrab = { version = "0.54.1", default-features = false, features = [
+octocrab = { version = "0.55.0", default-features = false, features = [
     "default-client",
     "follow-redirect",
     "retry",
