@@ -77,7 +77,7 @@ tempfile = "3.27.0"
 similar = { version = "3.1.2", features = ["text"] }
 
 # SSH commit signing
-ssh-key = { version = "0.6", features = ["ed25519", "p256", "p384", "rsa"] }
+ssh-key = { version = "0.7", features = ["ed25519", "p256", "p384", "rsa"] }
 ssh-agent-client-rs = "1.1"
 
 [build-dependencies]

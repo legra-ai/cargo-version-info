@@ -294,7 +294,7 @@ fn find_matching_identity(
             Identity::PublicKey(pk) => pk.as_ref().clone().into_owned(),
             Identity::Certificate(cert) => {
                 // Build a public key from the certificate
-                let cert_ref: &ssh_key::Certificate = &cert.as_ref().clone();
+                let cert_ref: &ssh_key::Certificate = cert.as_ref().as_ref();
                 PublicKey::new(cert_ref.public_key().clone(), "")
             }
         };
@@ -315,8 +315,10 @@ fn find_matching_identity(
         }
 
         // Match by comment
-        let comment = public_key.comment();
-        if !comment.is_empty() && (comment.contains(signing_key) || signing_key.contains(comment)) {
+        if let Ok(comment) = public_key.comment().as_str()
+            && !comment.is_empty()
+            && (comment.contains(signing_key) || signing_key.contains(comment))
+        {
             return Ok((idx, public_key));
         }
     }
@@ -328,7 +330,7 @@ fn find_matching_identity(
             let pk: PublicKey = match identity {
                 Identity::PublicKey(pk) => pk.as_ref().clone().into_owned(),
                 Identity::Certificate(cert) => {
-                    let cert_ref: &ssh_key::Certificate = &cert.as_ref().clone();
+                    let cert_ref: &ssh_key::Certificate = cert.as_ref().as_ref();
                     PublicKey::new(cert_ref.public_key().clone(), "")
                 }
             };
@@ -336,7 +338,7 @@ fn find_matching_identity(
             if comment.is_empty() {
                 pk.fingerprint(ssh_key::HashAlg::Sha256).to_string()
             } else {
-                comment.to_string()
+                comment.as_str_lossy().to_owned()
             }
         })
         .collect();
@@ -490,6 +492,24 @@ fn write_signature(buf: &mut Vec<u8>, sig: &gix::actor::Signature) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matches_agent_identity_and_preserves_the_public_key() {
+        let public_key = ssh_key::PublicKey::new(
+            ssh_key::public::Ed25519PublicKey([7; 32]).into(),
+            "test signer",
+        );
+        let fingerprint = public_key.fingerprint(ssh_key::HashAlg::Sha256);
+        let identity = ssh_agent_client_rs::Identity::PublicKey(Box::new(std::borrow::Cow::Owned(
+            public_key.clone(),
+        )));
+
+        let (index, matched_key) =
+            find_matching_identity(&[identity], &fingerprint.to_string()).unwrap();
+
+        assert_eq!(index, 0);
+        assert_eq!(matched_key, public_key);
+    }
 
     #[tokio::test]
     async fn test_signing_format_default() {
