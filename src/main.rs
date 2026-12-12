@@ -153,7 +153,7 @@ async fn has_env_files() -> anyhow::Result<bool> {
 
     for pattern in &patterns {
         let path = current_dir.join(pattern);
-        if try_exists(&path).await? && !metadata(&path).await?.is_directory {
+        if try_exists(&path).await? && metadata(&path).await?.is_file() {
             return Ok(true);
         }
     }
@@ -162,7 +162,7 @@ async fn has_env_files() -> anyhow::Result<bool> {
     if let Ok(user) = std::env::var("USER") {
         let user_env = format!(".env.{}", user);
         let path = current_dir.join(user_env);
-        if try_exists(&path).await? && !metadata(&path).await?.is_directory {
+        if try_exists(&path).await? && metadata(&path).await?.is_file() {
             return Ok(true);
         }
     }

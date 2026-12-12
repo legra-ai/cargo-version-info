@@ -52,7 +52,8 @@ class MaintenancePolicyTests(unittest.TestCase):
 
     def test_daily_scoped_maintenance(self):
         config = (ROOT / '.github/dependabot.yml').read_text()
-        self.assertEqual(config.count('interval: daily'), 2)
+        self.assertEqual(config.count('interval: cron'), 2)
+        self.assertIn('cronjob: "8 20 * * *"', config)
         self.assertNotIn('include: scope', config)
         self.assertIn('prefix: "build(deps)"', config)
         self.assertIn('security-updates:', config)
