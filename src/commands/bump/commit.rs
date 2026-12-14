@@ -218,7 +218,7 @@ pub struct AdditionalFile {
 /// ## Tree Building
 ///
 /// Converts the flat index into a hierarchical tree structure. See the
-/// [`tree`] module for details.
+/// [tree module](super::tree) for details.
 ///
 /// ## Commit Creation
 ///
