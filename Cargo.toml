@@ -78,7 +78,7 @@ similar = { version = "3.1.2", features = ["text"] }
 
 # SSH commit signing
 ssh-key = { version = "0.7", features = ["ed25519", "p256", "p384", "rsa"] }
-ssh-agent-client-rs = "1.1"
+ssh-agent-client-rs = "1.1.5"
 
 [build-dependencies]
 rhusky = "2.0.1"
