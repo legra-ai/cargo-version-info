@@ -952,9 +952,9 @@ checksum = "c2db04e74f0a9a93103b50e90b96024c9b2bdca8bce6a632ec71b88736d3d359"
 
 [[package]]
 name = "dotenvage"
-version = "0.8.55"
+version = "0.8.56"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92c5ff8492e389a104a69376919b12bdfbe7d53c8541f60f479601fe4d824efd"
+checksum = "d2dd81aacf63b57d506070da4e5bedce92898d01b9fd3106e3a39a2362609407"
 dependencies = [
  "age",
  "anyhow",
