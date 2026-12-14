@@ -857,12 +857,63 @@ fn reset_index_to_head(repo: &gix::Repository) -> Result<()> {
 
     let mut index = gix::index::File::from_state(state, repo.index_path());
 
-    // Write the index to disk
+    // Preserve the repository's resolved sharing policy when replacing the
+    // index.
     index
-        .write(gix::index::write::Options::default())
+        .write(
+            gix::index::write::Options::default(),
+            repo.refs.shared_repository_permissions,
+        )
         .context("Failed to write index")?;
 
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn resetting_the_index_respects_repository_permissions() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    for (sharing, expected_mode) in [("--shared=0600", 0o600), ("--shared=0660", 0o660)] {
+        let directory = tempfile::tempdir().expect("temporary git repository");
+        let git = |args: &[&str]| {
+            let result = Command::new("git")
+                .current_dir(directory.path())
+                .args(args)
+                .output()
+                .expect("run git");
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        };
+        git(&["init", "--quiet", sharing]);
+        git(&[
+            "-c",
+            "user.name=Index Test",
+            "-c",
+            "user.email=index@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "test(fixture): create index baseline",
+        ]);
+        let repository = gix::open(directory.path()).expect("open repository");
+
+        reset_index_to_head(&repository).expect("rewrite the index");
+
+        let mode = fs::metadata(repository.index_path())
+            .expect("replacement index")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, expected_mode, "{sharing}");
+    }
 }
 
 /// Get git signature (author/committer) from repository config.
