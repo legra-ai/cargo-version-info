@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "cargo-version-info"
-version = "1.0.61"
+version = "1.0.62"
 dependencies = [
  "anyhow",
  "async-fs-io",
