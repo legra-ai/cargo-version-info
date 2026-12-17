@@ -202,9 +202,9 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "autocfg"
-version = "1.5.1"
+version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "aws-lc-rs"
@@ -4983,9 +4983,9 @@ dependencies = [
 
 [[package]]
 name = "ssh-agent-client-rs"
-version = "1.1.5"
+version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ac05bbd76a86bf4455749427f12128229ddcc6f187cc733f53588355269f1aa"
+checksum = "4bb80d6e462046b70034a632fbf6047498c98c7a76a72f14029619628aa5ed98"
 dependencies = [
  "bytes",
  "interprocess",
