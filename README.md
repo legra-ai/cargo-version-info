@@ -261,6 +261,73 @@ cargo version-info bump --patch
 
 GPG signing is not yet implemented (requires gpg-agent).
 
+### `cargo version-info plan`
+
+Plan the next release from the merged commits and version tags. The
+command only reads: it does not change files, create commits or tags, or
+call GitHub.
+
+```bash
+# What would be released from the checked-out revision?
+cargo version-info plan
+
+# For scripts and workflows
+cargo version-info plan --format json
+cargo version-info plan --format github-actions
+
+# A Python project with tags such as v0.2.0a1
+cargo version-info plan --current 0.2.0-alpha.1 \
+    --manifest-path pyproject.toml --tag-format pep440
+```
+
+The plan starts at the highest version tag that is merged into the
+checked-out revision, and every commit after that tag must be a
+Conventional Commit with a scope:
+
+- By default every release is a patch release, breaking changes
+  included. Changes to documentation, style and CI alone release
+  nothing.
+- A manifest version above the tag is released as it is. This is how
+  you make a minor or major release: raise the version yourself.
+- A version that was prepared but never published is planned again from
+  the tag, so it never picks up later commits that need a higher
+  version.
+- A prerelease (`alpha`, `beta` or `rc`) advances its candidate number.
+  Promoting it is a deliberate change of the manifest.
+- Without a version tag, the manifest version is the first release. Its
+  history starts at the commit that first added the manifest, and merge
+  commits are skipped.
+- A manifest version behind the tag is an error.
+
+Minor and major releases report `approval_required`.
+
+| Option                   | Description                                     |
+| ------------------------ | ----------------------------------------------- |
+| `--manifest-path`        | Release manifest (default: `Cargo.toml`)        |
+| `--current`              | Current version, for other manifests            |
+| `--repo-path`            | Git repository (default: current directory)     |
+| `--tag-format`           | `semver` (`v1.2.3-alpha.1`) or `pep440` (`v1.2.3a1`) |
+| `--release-bump`         | `patch` (default) or `conventional`: features are minor, breaking changes major |
+| `--breaking-change-bump` | With `conventional`: `major` (default) or `minor` |
+| `--tagged`               | Describe the release of the highest tag itself, to finish one that stopped partway |
+| `--messages`, `--latest` | Plan from a JSON array of commit messages after a version, without a repository |
+
+**Output formats:**
+
+- `text` (default): A short readable summary
+- `json`: JSON object with the fields below
+- `github-actions`: The same fields, appended to `GITHUB_OUTPUT`
+
+| Field               | Description                                      |
+| ------------------- | ------------------------------------------------ |
+| `release`           | Whether a release is due                         |
+| `version`           | Version to release, or the current version       |
+| `bump_level`        | `none`, `patch`, `minor` or `major`, compared with the baseline tag |
+| `approval_required` | Whether this is a minor or major release         |
+| `baseline_tag`      | Version tag that the release follows             |
+| `tag`               | With `--tagged`: the existing tag of the release |
+| `revision`          | Planned commit, or the commit of that tag        |
+
 ### `cargo version-info compare`
 
 Compare two versions.

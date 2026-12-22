@@ -11,6 +11,7 @@ mod dev;
 mod dioxus;
 mod latest;
 mod next;
+mod plan;
 mod post_bump_hook;
 mod pr_log;
 mod pre_bump_hook;
@@ -66,6 +67,10 @@ pub use latest::{
 pub use next::NextArgs;
 // Re-export all command functions
 pub use next::next;
+pub use plan::{
+    PlanArgs,
+    plan,
+};
 pub use post_bump_hook::{
     PostBumpHookArgs,
     post_bump_hook,

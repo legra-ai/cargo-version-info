@@ -42,6 +42,7 @@ Key commands:
 | `dev`          | Generate dev version from git SHA          | stable   |
 | `bump`         | Bump version in Cargo.toml and commit      | stable   |
 | `changed`      | Check if version changed since last tag    | stable   |
+| `plan`         | Plan the next release from commits, tags   | stable   |
 | `release-page` | Generate release page with badges          | stable   |
 | `changelog`    | Generate changelog from commits            | unstable |
 | `badge`        | Generate quality metric badges             | unstable |
@@ -101,7 +102,7 @@ cargo clippy --locked --all-targets --all-features -- -D warnings -W missing-doc
 - `src/lib.rs` - Library exports
 - `src/version.rs` - Core version parsing, formatting, comparison
 - `src/github.rs` - GitHub API integration using octocrab
-- `src/commands/` - 18 command implementations, each with its own
+- `src/commands/` - 19 command implementations, each with its own
   Args struct
 
 ### Bump command architecture
@@ -130,6 +131,20 @@ Key features:
   - `additional_files` - extra files to include in version commit
 - Updates both `[package]` and `[workspace.package]` version fields
   when both exist with explicit versions.
+
+### Plan command architecture
+
+The `plan` subcommand (`src/commands/plan/`) is the release policy of
+all legra-ai repositories; `legra-ai/github-actions` calls it. It reads
+a snapshot, decides in pure code, then renders:
+
+- `history.rs` - Merged tags and commits, read with gix
+- `manifest.rs` - Version of the root package
+- `decision.rs` - The release decision, without I/O
+- `report.rs` - Text, JSON and GitHub Actions output
+
+Automated releases stay patch releases. Do not add anything that
+proposes a minor or major release by itself.
 
 ### Key dependencies
 

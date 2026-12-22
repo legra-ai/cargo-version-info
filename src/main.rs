@@ -28,6 +28,7 @@ use cargo_version_info::commands::{
     DioxusArgs,
     LatestArgs,
     NextArgs,
+    PlanArgs,
     PostBumpHookArgs,
     PrLogArgs,
     PreBumpHookArgs,
@@ -112,6 +113,9 @@ enum VersionInfoCommand {
     /// Check if Cargo.toml version changed since last git tag
     #[command(name = "changed")]
     Changed(ChangedArgs),
+    /// Plan the next release from merged commits and version tags (read-only)
+    #[command(name = "plan")]
+    Plan(PlanArgs),
     /// Bump version in Cargo.toml and commit changes (does not create tags)
     #[command(name = "bump")]
     Bump(BumpArgs),
@@ -139,6 +143,22 @@ enum VersionInfoCommand {
     /// Compute effective version (same as --version)
     #[command(name = "version")]
     Version,
+}
+
+impl CargoArgs {
+    /// Whether the command may need settings or secrets from `.env` files.
+    ///
+    /// Planning a release reads only the repository, so it also works where the
+    /// key of an encrypted `.env` file is not available.
+    fn uses_environment_files(&self) -> bool {
+        !matches!(
+            &self.subcmd,
+            Some(TopCommand::VersionInfo(VersionInfoCli {
+                command: Some(VersionInfoCommand::Plan(_)),
+                ..
+            }))
+        )
+    }
 }
 
 /// Check if any .env* files exist in the current directory.
@@ -178,7 +198,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    if has_env_files().await? {
+    if args.uses_environment_files() && has_env_files().await? {
         dotenvage::EnvLoader::new()?.load()?;
     }
 
@@ -199,6 +219,7 @@ async fn main() -> Result<()> {
                 VersionInfoCommand::Dioxus(args) => commands::dioxus(args).await,
                 VersionInfoCommand::BuildVersion(args) => commands::build_version(args).await,
                 VersionInfoCommand::Changed(args) => commands::changed(args).await,
+                VersionInfoCommand::Plan(args) => commands::plan(args).await,
                 VersionInfoCommand::Bump(args) => commands::bump(args).await,
                 VersionInfoCommand::PreBumpHook(args) => commands::pre_bump_hook(args).await,
                 VersionInfoCommand::PostBumpHook(args) => commands::post_bump_hook(args).await,
