@@ -60,6 +60,8 @@ pub struct ChangelogArgs {
     /// revision, up to the revision itself, or everything when there is no
     /// earlier version. The revision may have its version tag already or not.
     /// For the commits after a revision, use `--range <revision>..HEAD`.
+    ///
+    /// The heading says the version, also when the revision is a commit.
     #[arg(long)]
     pub at: Option<String>,
 
@@ -235,6 +237,16 @@ pub fn generate_changelog_to_writer(
     // Discover git repository
     let git_repo = gix::discover(".").context("Failed to discover git repository")?;
 
+    // What the heading calls the release
+    let mut release_name = args.for_version.as_ref().map(|version| {
+        // Normalize version to have v prefix for display
+        if version.starts_with('v') || version.starts_with('V') {
+            version.clone()
+        } else {
+            format!("v{}", version)
+        }
+    });
+
     // Commits that the history before the changelog has already, and its end
     let (known, end_oid): (Vec<gix::ObjectId>, _) = if let Some(range) = &args.range {
         // Parse range like "v0.1.0..v0.2.0" or "v0.1.0..HEAD"
@@ -270,6 +282,9 @@ pub fn generate_changelog_to_writer(
         let at_oid = resolve_to_commit_oid(&git_repo, revision)
             .with_context(|| format!("Failed to resolve revision: {}", revision))?;
         let versions = VersionedRevisions::read(&git_repo)?;
+        if release_name.is_none() {
+            release_name = Some(versions.name(&git_repo, at_oid.detach(), revision)?);
+        }
 
         (versions.before(&git_repo, at_oid.detach())?, at_oid)
     } else {
@@ -388,17 +403,8 @@ pub fn generate_changelog_to_writer(
     // Generate markdown
     let mut output = String::new();
 
-    // Header - prioritize for_version, then at, then generic
-    if let Some(version) = &args.for_version {
-        // Normalize version to have v prefix for display
-        let version_display = if version.starts_with('v') || version.starts_with('V') {
-            version.clone()
-        } else {
-            format!("v{}", version)
-        };
-        output.push_str(&format!("# Changelog - {}\n\n", version_display));
-    } else if let Some(tag) = &args.at {
-        output.push_str(&format!("# Changelog - {}\n\n", tag));
+    if let Some(name) = &release_name {
+        output.push_str(&format!("# Changelog - {}\n\n", name));
     } else {
         output.push_str("# Changelog\n\n");
     }

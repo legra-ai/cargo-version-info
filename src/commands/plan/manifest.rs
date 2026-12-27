@@ -16,7 +16,7 @@ const MAX_MANIFEST_BYTES: usize = 16 * 1024 * 1024;
 
 /// The parts of a Cargo manifest that state the version of its root package.
 #[derive(Deserialize)]
-pub(super) struct CargoManifest {
+pub(in crate::commands) struct CargoManifest {
     package: Option<Package>,
     workspace: Option<Workspace>,
 }
@@ -62,7 +62,7 @@ impl CargoManifest {
         Self::parse(&contents).with_context(|| format!("Invalid manifest {}", path.display()))
     }
 
-    pub(super) fn parse(contents: &str) -> Result<Self> {
+    pub(in crate::commands) fn parse(contents: &str) -> Result<Self> {
         Ok(toml::from_str(contents)?)
     }
 
@@ -72,7 +72,7 @@ impl CargoManifest {
     /// # Errors
     ///
     /// Returns an error when there is no such version or it cannot be released.
-    pub(super) fn version(self) -> Result<ReleaseVersion> {
+    pub(in crate::commands) fn version(self) -> Result<ReleaseVersion> {
         let workspace_version = self
             .workspace
             .and_then(|workspace| workspace.package)
