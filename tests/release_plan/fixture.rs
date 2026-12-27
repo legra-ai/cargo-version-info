@@ -1,4 +1,4 @@
-//! Temporary git repositories and the planner that runs in them.
+//! Temporary git repositories and the commands that run in them.
 
 use std::env;
 use std::path::Path;
@@ -127,6 +127,20 @@ impl Fixture {
         let output = self.run(&[&["--format", "json"], args].concat()).await;
         assert!(output.status.success(), "{output:?}");
         serde_json::from_slice(&output.stdout).expect("JSON plan")
+    }
+
+    /// The changelog that `args` select.
+    pub async fn changelog(&self, args: &[&str]) -> String {
+        let output = Command::new(env!("CARGO_BIN_EXE_cargo-version-info"))
+            .args(["version-info", "changelog"])
+            .args(["--owner", "example", "--repo", "example"])
+            .args(args)
+            .current_dir(self.path())
+            .output()
+            .await
+            .expect("run the changelog");
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).expect("changelog text")
     }
 
     pub async fn refusal(&self, args: &[&str]) -> String {

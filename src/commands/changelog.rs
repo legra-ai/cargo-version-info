@@ -12,7 +12,7 @@
 //! # Generate changelog for a specific version (uses version in header, auto-finds latest tag)
 //! cargo version-info changelog --for-version v0.1.0
 //!
-//! # Generate changelog for specific tag
+//! # Generate changelog of a tagged release: what came after the previous version
 //! cargo version-info changelog --at v0.1.0
 //!
 //! # Generate changelog for commit range
@@ -24,6 +24,8 @@
 //! # Combined: version in header + output to file
 //! cargo version-info changelog --for-version v0.1.0 --output CHANGELOG.md
 //! ```
+
+mod release_range;
 
 use std::collections::HashMap;
 
@@ -38,14 +40,21 @@ use bstr::{
 };
 use cargo_plugin_utils::common::get_owner_repo;
 use clap::Parser;
+use gix::revision::walk::Sorting;
+use gix::traverse::commit::simple::CommitTimeOrder;
 use regex::Regex;
+use release_range::VersionedRevisions;
 
 use crate::version::parse_version;
 
 /// Arguments for the `changelog` command.
 #[derive(Parser, Debug)]
 pub struct ChangelogArgs {
-    /// Generate changelog for a specific git tag.
+    /// Generate changelog at a git revision.
+    ///
+    /// A revision with a version tag lists what came after the previous version
+    /// in its history, or everything at the first version. Any other revision
+    /// lists what came after it, up to HEAD.
     #[arg(long)]
     pub at: Option<String>,
 
@@ -248,8 +257,8 @@ pub fn generate_changelog_to_writer(
     // Discover git repository
     let git_repo = gix::discover(".").context("Failed to discover git repository")?;
 
-    // Determine start commit for range
-    let (start_oid, end_oid) = if let Some(range) = &args.range {
+    // Commits that the history before the changelog has already, and its end
+    let (known, end_oid): (Vec<gix::ObjectId>, _) = if let Some(range) = &args.range {
         // Parse range like "v0.1.0..v0.2.0" or "v0.1.0..HEAD"
         let parts: Vec<&str> = range.split("..").collect();
         if parts.len() != 2 {
@@ -275,17 +284,23 @@ pub fn generate_changelog_to_writer(
         let end_oid = resolve_to_commit_oid(&git_repo, end_ref)
             .with_context(|| format!("Failed to resolve end reference: {}", end_ref))?;
 
-        (start_oid, end_oid)
-    } else if let Some(tag) = &args.at {
-        // Generate changelog for commits up to this tag
-        let tag_oid = resolve_to_commit_oid(&git_repo, tag)
-            .with_context(|| format!("Failed to resolve tag: {}", tag))?;
+        (
+            start_oid.into_iter().map(gix::Id::detach).collect(),
+            end_oid,
+        )
+    } else if let Some(revision) = &args.at {
+        let at_oid = resolve_to_commit_oid(&git_repo, revision)
+            .with_context(|| format!("Failed to resolve revision: {}", revision))?;
+        let versions = VersionedRevisions::read(&git_repo)?;
 
-        // Get HEAD for end
-        let head = git_repo.head().context("Failed to read HEAD")?;
-        let head_oid = head.id().context("HEAD does not point to a commit")?;
+        if versions.contains(at_oid.detach()) {
+            (versions.before(&git_repo, at_oid.detach())?, at_oid)
+        } else {
+            let head = git_repo.head().context("Failed to read HEAD")?;
+            let head_oid = head.id().context("HEAD does not point to a commit")?;
 
-        (Some(tag_oid), head_oid)
+            (vec![at_oid.detach()], head_oid)
+        }
     } else {
         // Default: since last version tag
         // Find the latest version tag by collecting all version tags, parsing them,
@@ -330,28 +345,22 @@ pub fn generate_changelog_to_writer(
         let head = git_repo.head().context("Failed to read HEAD")?;
         let head_oid = head.id().context("HEAD does not point to a commit")?;
 
-        (latest_tag_oid, head_oid)
+        (
+            latest_tag_oid.into_iter().map(gix::Id::detach).collect(),
+            head_oid,
+        )
     };
 
-    // Walk commits using gix rev_walk
-    let walk = git_repo.rev_walk([end_oid]);
-    let walk_iter = walk.all()?;
-
-    // If we have a start point, we need to stop at it
-    // For now, we'll walk all commits and filter by checking if we've reached
-    // start_oid
+    let walk_iter = git_repo
+        .rev_walk([end_oid])
+        .with_hidden(known)
+        .sorting(Sorting::ByCommitTime(CommitTimeOrder::NewestFirst))
+        .all()?;
     let mut commits: Vec<Commit> = Vec::new();
 
     for info_result in walk_iter {
         let info = info_result?;
         let oid = info.id();
-
-        // Stop if we've reached the start commit
-        if let Some(start) = start_oid
-            && oid == start
-        {
-            break;
-        }
 
         // Get commit object
         let commit_obj = git_repo
