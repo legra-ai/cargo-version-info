@@ -40,10 +40,6 @@ impl VersionedRevisions {
         Ok(Self(revisions))
     }
 
-    pub(super) fn contains(&self, revision: ObjectId) -> bool {
-        self.0.contains(&revision)
-    }
-
     /// The versions in the history of `release`, without `release` itself.
     ///
     /// What these versions do not have is new in `release`. A version on a
@@ -60,7 +56,7 @@ impl VersionedRevisions {
         let mut earlier = Vec::new(); // bounded: the tags of one repository
         for commit in repository.rev_walk([release]).all()? {
             let revision = commit.context("Failed to read the history")?.id;
-            if revision != release && self.contains(revision) {
+            if revision != release && self.0.contains(&revision) {
                 earlier.push(revision);
             }
         }

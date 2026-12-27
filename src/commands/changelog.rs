@@ -12,7 +12,7 @@
 //! # Generate changelog for a specific version (uses version in header, auto-finds latest tag)
 //! cargo version-info changelog --for-version v0.1.0
 //!
-//! # Generate changelog of a tagged release: what came after the previous version
+//! # Generate changelog of a release: what came after the previous version
 //! cargo version-info changelog --at v0.1.0
 //!
 //! # Generate changelog for commit range
@@ -25,9 +25,11 @@
 //! cargo version-info changelog --for-version v0.1.0 --output CHANGELOG.md
 //! ```
 
+mod commit_body;
 mod release_range;
+mod section;
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use anyhow::{
     Context,
@@ -40,21 +42,24 @@ use bstr::{
 };
 use cargo_plugin_utils::common::get_owner_repo;
 use clap::Parser;
+use commit_body::CommitBody;
 use gix::revision::walk::Sorting;
 use gix::traverse::commit::simple::CommitTimeOrder;
 use regex::Regex;
 use release_range::VersionedRevisions;
+use section::Section;
 
 use crate::version::parse_version;
 
 /// Arguments for the `changelog` command.
 #[derive(Parser, Debug)]
 pub struct ChangelogArgs {
-    /// Generate changelog at a git revision.
+    /// Generate changelog of the release at a git revision.
     ///
-    /// A revision with a version tag lists what came after the previous version
-    /// in its history, or everything at the first version. Any other revision
-    /// lists what came after it, up to HEAD.
+    /// Lists what came after the previous version in the history of the
+    /// revision, up to the revision itself, or everything when there is no
+    /// earlier version. The revision may have its version tag already or not.
+    /// For the commits after a revision, use `--range <revision>..HEAD`.
     #[arg(long)]
     pub at: Option<String>,
 
@@ -93,7 +98,7 @@ struct Commit {
     scope: Option<String>,
     breaking: bool,
     subject: String,
-    body: Option<String>,
+    body: Option<CommitBody>,
 }
 
 /// Parse a conventional commit message.
@@ -114,15 +119,6 @@ fn parse_conventional_commit(message: &str) -> Option<Commit> {
     let breaking = caps.name("breaking").is_some();
     let subject = caps.name("subject")?.as_str().to_string();
 
-    // Extract body (everything after first line, skipping blank line)
-    let body = message
-        .lines()
-        .skip(1)
-        .skip_while(|l| l.trim().is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let body = if body.is_empty() { None } else { Some(body) };
-
     // Extract SHA from message if available, otherwise use placeholder
     // For now, we'll get SHA from git commit object
     Some(Commit {
@@ -132,34 +128,22 @@ fn parse_conventional_commit(message: &str) -> Option<Commit> {
         scope,
         breaking,
         subject,
-        body,
+        body: None, // Will be filled in later
     })
 }
 
-/// Get commit type display title.
-fn commit_type_title(commit_type: &str) -> &str {
-    match commit_type {
-        "feat" => "Features",
-        "fix" => "Bug Fixes",
-        "docs" => "Documentation",
-        "style" => "Styling",
-        "refactor" => "Refactoring",
-        "perf" => "Performance",
-        "test" => "Tests",
-        "build" => "Build",
-        "ci" => "CI/CD",
-        "chore" => "Chores",
-        "revert" => "Reverts",
-        _ => "Other Changes",
-    }
-}
-
-/// Check if commit type should be included in changelog.
-fn include_in_changelog(commit_type: &str) -> bool {
-    matches!(
-        commit_type,
-        "feat" | "fix" | "docs" | "refactor" | "perf" | "revert"
-    )
+/// A commit whose subject does not follow Conventional Commits.
+fn unconventional_commit(message: &str) -> Option<Commit> {
+    let subject = message.lines().next()?.trim();
+    (!subject.is_empty()).then(|| Commit {
+        sha: String::new(),       // Will be filled in later
+        short_sha: String::new(), // Will be filled in later
+        commit_type: String::new(),
+        scope: None,
+        breaking: false,
+        subject: subject.to_string(),
+        body: None, // Will be filled in later
+    })
 }
 
 /// Format a single commit as a changelog entry.
@@ -171,14 +155,8 @@ fn format_commit_entry(commit: &Commit, owner: &str, repo: &str) -> String {
     );
     let mut output = format!("- {}{}: {}\n", commit_link, breaking_marker, commit.subject);
 
-    // Add body if present
-    if let Some(body) = &commit.body {
-        let body_lines: Vec<&str> = body.lines().collect();
-        if !body_lines.is_empty() {
-            for line in body_lines {
-                output.push_str(&format!("  {}\n", line));
-            }
-        }
+    for line in commit.body.iter().flat_map(CommitBody::lines) {
+        output.push_str(&format!("  {}\n", line));
     }
 
     output
@@ -293,14 +271,7 @@ pub fn generate_changelog_to_writer(
             .with_context(|| format!("Failed to resolve revision: {}", revision))?;
         let versions = VersionedRevisions::read(&git_repo)?;
 
-        if versions.contains(at_oid.detach()) {
-            (versions.before(&git_repo, at_oid.detach())?, at_oid)
-        } else {
-            let head = git_repo.head().context("Failed to read HEAD")?;
-            let head_oid = head.id().context("HEAD does not point to a commit")?;
-
-            (vec![at_oid.detach()], head_oid)
-        }
+        (versions.before(&git_repo, at_oid.detach())?, at_oid)
     } else {
         // Default: since last version tag
         // Find the latest version tag by collecting all version tags, parsing them,
@@ -356,7 +327,8 @@ pub fn generate_changelog_to_writer(
         .with_hidden(known)
         .sorting(Sorting::ByCommitTime(CommitTimeOrder::NewestFirst))
         .all()?;
-    let mut commits: Vec<Commit> = Vec::new();
+    let mut sections: BTreeMap<Section, BTreeMap<Option<String>, Vec<Commit>>> = BTreeMap::new();
+    let mut has_maintenance = false;
 
     for info_result in walk_iter {
         let info = info_result?;
@@ -377,38 +349,40 @@ pub fn generate_changelog_to_writer(
         // Convert message to UTF-8, tolerating invalid bytes
         let message_str = String::from_utf8_lossy(message_raw.as_ref()).into_owned();
 
-        // Parse conventional commit format
-        if let Some(mut parsed) = parse_conventional_commit(&message_str) {
-            // Only include commits that should be in changelog
-            if include_in_changelog(&parsed.commit_type) {
-                let short_sha = oid.shorten().context("Failed to shorten commit SHA")?;
-                parsed.sha = oid.to_string();
-                parsed.short_sha = short_sha.to_string();
-
-                // Extract body from message (everything after first line)
-                let body_lines: Vec<&str> = message_str.lines().skip(1).collect();
-                let body_text: String = body_lines.join("\n").trim().to_string();
-                parsed.body = if body_text.is_empty() {
-                    None
-                } else {
-                    Some(body_text)
-                };
-
-                commits.push(parsed);
-            }
+        let mut parsed = match parse_conventional_commit(&message_str) {
+            Some(parsed) => parsed,
+            // The commits that a merge brings in are listed themselves.
+            None if info.parent_ids.len() > 1 => continue,
+            None => match unconventional_commit(&message_str) {
+                Some(commit) => commit,
+                None => continue,
+            },
+        };
+        let Some(section) = Section::of(
+            &parsed.commit_type,
+            parsed.scope.as_deref(),
+            parsed.breaking,
+        ) else {
+            has_maintenance = true;
+            continue;
+        };
+        parsed.sha = oid.to_string();
+        parsed.short_sha = oid
+            .shorten()
+            .context("Failed to shorten commit SHA")?
+            .to_string();
+        if section.has_details() {
+            parsed.body =
+                CommitBody::of(&message_str).context("Invalid pattern of attribution lines")?;
+        } else {
+            parsed.scope = None;
         }
-    }
-
-    // Group commits by type, then by scope
-    let mut by_type: HashMap<String, HashMap<Option<String>, Vec<Commit>>> = HashMap::new();
-
-    for commit in commits {
-        by_type
-            .entry(commit.commit_type.clone())
+        sections
+            .entry(section)
             .or_default()
-            .entry(commit.scope.clone())
+            .entry(parsed.scope.clone())
             .or_default()
-            .push(commit);
+            .push(parsed);
     }
 
     // Generate markdown
@@ -429,40 +403,27 @@ pub fn generate_changelog_to_writer(
         output.push_str("# Changelog\n\n");
     }
 
-    // Order commit types
-    let type_order = [
-        "feat", "fix", "perf", "refactor", "docs", "revert", "build", "ci", "test", "style",
-        "chore",
-    ];
-
-    for commit_type in type_order {
-        if let Some(by_scope) = by_type.get(commit_type) {
-            output.push_str(&format!("## {}\n\n", commit_type_title(commit_type)));
-
-            // Group by scope
-            let mut scopes: Vec<_> = by_scope.keys().collect();
-            scopes.sort(); // None (no scope) will come first
-
-            for scope in scopes {
-                let scope_commits = &by_scope[scope];
-
-                // Scope header if present
-                if let Some(scope_name) = scope {
-                    output.push_str(&format!("### {}\n\n", scope_name));
-                }
-
-                // List commits
-                for commit in scope_commits {
-                    output.push_str(&format_commit_entry(commit, &owner, &repo));
-                }
-
-                output.push('\n');
-            }
-        }
+    if sections.is_empty() {
+        output.push_str(if has_maintenance {
+            "No changes for users: maintenance only.\n"
+        } else {
+            "No changes found.\n"
+        });
     }
 
-    if output.trim().ends_with("# Changelog\n\n") {
-        output.push_str("No changes found.\n");
+    for (section, by_scope) in &sections {
+        output.push_str(&format!("## {}\n\n", section.title()));
+
+        // Commits without a scope come first
+        for (scope, scope_commits) in by_scope {
+            if let Some(scope_name) = scope {
+                output.push_str(&format!("### {}\n\n", scope_name));
+            }
+            for commit in scope_commits {
+                output.push_str(&format_commit_entry(commit, &owner, &repo));
+            }
+            output.push('\n');
+        }
     }
 
     // Write to the provided writer
