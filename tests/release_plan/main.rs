@@ -1,5 +1,6 @@
 //! Release plans of real git histories.
 
+mod changelog;
 mod fixture;
 
 use async_fs_io::read_string_bounded;
