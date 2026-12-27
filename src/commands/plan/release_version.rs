@@ -18,7 +18,7 @@ use super::tag_format::TagFormat;
 
 /// A semantic version with an optional numeric alpha, beta or rc candidate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct ReleaseVersion {
+pub(in crate::commands) struct ReleaseVersion {
     major: u64,
     minor: u64,
     patch: u64,
