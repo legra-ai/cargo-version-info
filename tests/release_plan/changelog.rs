@@ -117,6 +117,31 @@ async fn only_versions_in_the_history_of_the_release_count() {
     }
 }
 
+/// The heading of the changelog at `at`.
+async fn heading(fixture: &Fixture, at: &str) -> String {
+    let changelog = fixture.changelog(&["--at", at]).await;
+    changelog.lines().next().expect("a heading").to_owned()
+}
+
+#[tokio::test]
+async fn the_heading_says_the_version_and_not_the_commit() {
+    let fixture = two_releases("v0.0.1", "v0.0.2").await;
+    let revision = fixture.git(&["rev-parse", "HEAD"]).await;
+    for at in ["HEAD", "main", "v0.0.2", &revision] {
+        assert_eq!(heading(&fixture, at).await, "# Changelog - v0.0.2", "{at}");
+    }
+}
+
+#[tokio::test]
+async fn a_release_without_its_tag_has_the_version_of_its_manifest() {
+    let fixture = Fixture::released("0.0.1", "v0.0.1").await;
+    fixture.commit("fix(core): repair the parser").await;
+    // This version is released already, and not from this commit.
+    assert_eq!(heading(&fixture, "HEAD").await, "# Changelog - HEAD");
+    fixture.prepare("0.0.2").await;
+    assert_eq!(heading(&fixture, "HEAD").await, "# Changelog - v0.0.2");
+}
+
 /// The changelog of a release that has only a commit with `message`.
 async fn release_of(message: &str) -> String {
     let fixture = Fixture::empty().await;

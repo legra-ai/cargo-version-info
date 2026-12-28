@@ -24,4 +24,5 @@ mod tag_format;
 mod tests;
 
 pub use args::PlanArgs;
+pub(super) use manifest::CargoManifest;
 pub use run::plan;
